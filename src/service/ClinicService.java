@@ -77,6 +77,13 @@ public class ClinicService {
         return repository.getAllQueues();
     }
 
+    public boolean removeQueue(int queueId) throws SQLException {
+        if (queueId <= 0) {
+            throw new IllegalArgumentException("ID antrean harus lebih dari 0.");
+        }
+        return repository.deleteQueue(queueId);
+    }
+
     public boolean recordPayment(String id, String appointmentId, BigDecimal amount, String method, String status) throws SQLException {
         if (id == null || id.isBlank()) {
             throw new IllegalArgumentException("ID pembayaran wajib diisi.");
@@ -87,5 +94,19 @@ public class ClinicService {
         String finalMethod = (method == null || method.isBlank()) ? "CASH" : method.trim();
         String finalStatus = (status == null || status.isBlank()) ? "PAID" : status.trim();
         return repository.insertPayment(id.trim(), appointmentId, amount, finalMethod, finalStatus);
+    }
+
+    public boolean updatePaymentStatus(String id, String status) throws SQLException {
+        if (id == null || id.isBlank()) {
+            throw new IllegalArgumentException("ID pembayaran wajib diisi.");
+        }
+        if (status == null || status.isBlank()) {
+            throw new IllegalArgumentException("Status pembayaran wajib diisi.");
+        }
+        return repository.updatePaymentStatus(id.trim(), status.trim());
+    }
+
+    public List<String> listPayments() throws SQLException {
+        return repository.getAllPayments();
     }
 }

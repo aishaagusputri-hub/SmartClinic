@@ -137,6 +137,15 @@ public class DataRepository {
         return list;
     }
 
+    public boolean deleteQueue(int queueId) throws SQLException {
+        String sql = "DELETE FROM queues WHERE id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setInt(1, queueId);
+            return stmt.executeUpdate() > 0;
+        }
+    }
+
     // --- PAYMENTS ---
     public boolean insertPayment(String id, String appointmentId, BigDecimal amount, String method, String status) throws SQLException {
         String sql = "INSERT INTO payments (id, appointment_id, amount, method, status) VALUES (?, ?, ?, ?, ?)";
@@ -149,5 +158,30 @@ public class DataRepository {
             stmt.setString(5, status);
             return stmt.executeUpdate() > 0;
         }
+    }
+
+    public boolean updatePaymentStatus(String id, String status) throws SQLException {
+        String sql = "UPDATE payments SET status = ? WHERE id = ?";
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setString(1, status);
+            stmt.setString(2, id);
+            return stmt.executeUpdate() > 0;
+        }
+    }
+
+    public List<String> getAllPayments() throws SQLException {
+        String sql = "SELECT id, appointment_id, amount, method, status FROM payments ORDER BY id";
+        List<String> list = new ArrayList<>();
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql);
+             ResultSet rs = stmt.executeQuery()) {
+            while (rs.next()) {
+                list.add(rs.getString("id") + " | Janji: " + rs.getString("appointment_id")
+                        + " | Rp" + rs.getBigDecimal("amount")
+                        + " | " + rs.getString("method") + " [" + rs.getString("status") + "]");
+            }
+        }
+        return list;
     }
 }

@@ -19,18 +19,10 @@ public class Main {
         System.out.println(controller.handleCreateAppointment(aptId, patId, docId, "2026-12-07 09:00"));
 
         String payId = "PAY-" + (System.currentTimeMillis() % 100000);
-        System.out.println(controller.handleRecordPayment(payId, aptId, new BigDecimal("100000"), "QRIS", "PAID"));
+        System.out.println(controller.handleRecordPayment(payId, aptId, new BigDecimal("100000"), "QRIS", "PENDING"));
+        System.out.println(controller.handleUpdatePaymentStatus(payId, "PAID"));
 
-        System.out.println("--- Daftar Pasien ---");
-        controller.handleGetPatients().forEach(System.out::println);
-
-        System.out.println("--- Dokter Tersedia ---");
-        controller.handleGetAvailableDoctors().forEach(System.out::println);
-
-        System.out.println("--- Daftar Janji Temu ---");
-        controller.handleGetAppointments().forEach(System.out::println);
-
-        System.out.println("--- Daftar Antrean ---");
-        controller.handleGetQueues().forEach(System.out::println);
+        System.out.println("--- Daftar Pembayaran ---");
+        controller.handleGetPayments().forEach(System.out::println);
     }
 }

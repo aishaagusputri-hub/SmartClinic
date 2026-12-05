@@ -92,12 +92,38 @@ public class ClinicController {
         }
     }
 
+    public String handleRemoveQueue(int queueId) {
+        try {
+            boolean ok = service.removeQueue(queueId);
+            return ok ? "Antrean #" + queueId + " berhasil dihapus." : "Antrean tidak ditemukan.";
+        } catch (IllegalArgumentException | SQLException e) {
+            return "Error: " + e.getMessage();
+        }
+    }
+
     public String handleRecordPayment(String id, String appointmentId, BigDecimal amount, String method, String status) {
         try {
             boolean ok = service.recordPayment(id, appointmentId, amount, method, status);
             return ok ? "Pembayaran berhasil dicatat." : "Gagal mencatat pembayaran.";
         } catch (IllegalArgumentException | SQLException e) {
             return "Error: " + e.getMessage();
+        }
+    }
+
+    public String handleUpdatePaymentStatus(String id, String status) {
+        try {
+            boolean ok = service.updatePaymentStatus(id, status);
+            return ok ? "Status pembayaran diperbarui menjadi " + status + "." : "Pembayaran tidak ditemukan.";
+        } catch (IllegalArgumentException | SQLException e) {
+            return "Error: " + e.getMessage();
+        }
+    }
+
+    public List<String> handleGetPayments() {
+        try {
+            return service.listPayments();
+        } catch (SQLException e) {
+            return Collections.singletonList("Error: " + e.getMessage());
         }
     }
 
