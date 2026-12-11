@@ -2,3 +2,4 @@ out/
 *.class
 .vscode/
 .idea/
+.env.local
