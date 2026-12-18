@@ -507,7 +507,33 @@ public class ClinicStore {
                     .put("doctorId", text(doctorId)).put("doctorName", doctor == null ? "" : doctor.get("name"))
                     .put("service", text(service)).put("schedule", stamp).put("status", "SCHEDULED"));
         }
+        enqueueForAppointment(id, text(patientId));
         return findAppointment(id);
+    }
+
+    private void enqueueForAppointment(String appointmentId, String patientId) {
+        for (Row row : queues()) {
+            if (appointmentId.equals(row.get("appointmentId")) && !"DONE".equals(row.get("status"))) {
+                return;
+            }
+        }
+        if (online) {
+            insertReturningId(
+                    "INSERT INTO queues (patient_id, appointment_id, status) VALUES (?, ?, 'WAITING') RETURNING id",
+                    patientId, appointmentId);
+            return;
+        }
+        Row appointment = findAppointment(appointmentId);
+        int id = 1;
+        for (Row row : queues) {
+            id = Math.max(id, ((Number) row.get("id")).intValue() + 1);
+        }
+        queues.add(new Row().put("id", id).put("patientId", patientId)
+                .put("patientName", appointment == null ? "" : appointment.get("patientName"))
+                .put("appointmentId", appointmentId)
+                .put("doctorName", appointment == null ? "" : appointment.get("doctorName"))
+                .put("status", "WAITING")
+                .put("createdAt", LocalDateTime.now().format(STAMP)));
     }
 
     public void setAppointmentStatus(String appointmentId, String status) {

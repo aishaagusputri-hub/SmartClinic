@@ -1447,7 +1447,7 @@ Pendapatan setelah: ${money(after)}</div>
             date: form.date, time: form.time,
           });
           closeDialog();
-          toast('Appointment ' + appointment.id + ' tersimpan.');
+          toast('Appointment ' + appointment.id + ' tersimpan dan masuk antrean.');
           await reload();
           break;
         }
