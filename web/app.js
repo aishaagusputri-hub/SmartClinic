@@ -222,43 +222,49 @@
   async function loadView() {
     state.error = '';
     try {
-      const summary = await get('/api/summary');
-      state.summary = summary;
-      switch (state.view) {
-        case 'dashboard':
-          break;
-        case 'patients':
-          state.patients = await get('/api/patients?q=' + encodeURIComponent(state.search));
-          break;
-        case 'doctors':
-          state.doctors = await get('/api/doctors');
-          break;
-        case 'appointments':
-          state.appointments = await get('/api/appointments');
-          break;
-        case 'queues':
-        case 'called':
-          state.queues = await get('/api/queues');
-          break;
-        case 'payments':
-          state.payments = await get('/api/payments');
-          break;
-        case 'reports': {
-          const [report, payments] = await Promise.all([get('/api/reports'), get('/api/payments')]);
-          state.reports = report;
-          state.payments = payments;
-          break;
+      const view = state.view;
+      const pageRequest = (() => {
+        switch (view) {
+          case 'patients':
+            return get('/api/patients?q=' + encodeURIComponent(state.search));
+          case 'doctors':
+            return get('/api/doctors');
+          case 'appointments':
+            return get('/api/appointments');
+          case 'queues':
+          case 'called':
+            return get('/api/queues');
+          case 'payments':
+            return get('/api/payments');
+          case 'reports':
+            return Promise.all([get('/api/reports'), get('/api/payments')]);
+          default:
+            return Promise.resolve(null);
         }
-        default:
-          break;
+      })();
+      const [summary, data] = await Promise.all([get('/api/summary'), pageRequest]);
+      state.summary = summary;
+      if (view === 'patients') state.patients = data;
+      else if (view === 'doctors') state.doctors = data;
+      else if (view === 'appointments') state.appointments = data;
+      else if (view === 'queues' || view === 'called') state.queues = data;
+      else if (view === 'payments') state.payments = data;
+      else if (view === 'reports') {
+        state.reports = data[0];
+        state.payments = data[1];
       }
     } catch (error) {
       state.error = error.message;
     }
   }
 
+  let loadSeq = 0;
+
   async function reload() {
+    const seq = ++loadSeq;
     await loadView();
+    if (seq !== loadSeq) return;
+    state.loading = false;
     render();
   }
 
@@ -306,7 +312,6 @@
           <div class="side-user-mail">${esc(user.email || 'Masuk sebagai admin')}</div>
         </div>
       </div>
-      <button class="btn side-link" data-act="goto" data-view="sitemap">Sitemap &amp; alur</button>
       <button class="btn side-link side-logout" data-act="logout">${icon('logout')} Keluar</button>
     </aside>
     <main class="workspace">
@@ -338,7 +343,7 @@
 
   function viewDashboard(summary) {
     const recent = summary.recent || [];
-    const rows = recent.map((appointment) => `<div class="tr tbody-row" style="--cols:minmax(0,1.15fr) minmax(0,1.4fr) minmax(0,1fr) minmax(0,.9fr) max-content">
+    const rows = recent.map((appointment) => `<div class="tr tbody-row" style="--cols:minmax(0,1.15fr) minmax(0,1.4fr) minmax(0,1fr) minmax(0,.9fr) 144px">
       <div class="cell">${esc(appointment.id)} · ${esc(appointment.patientName)}</div>
       <div class="cell cell-stack"><span>${esc(appointment.doctorName)}</span><span>${esc(appointment.service)}</span></div>
       <div class="cell cell-stack"><span>${esc(dateLabel(appointment.schedule))}</span><span>${esc(timeLabel(appointment.schedule))}</span></div>
@@ -360,7 +365,7 @@
     <section class="card">
       <div class="card-title">Appointment terbaru</div>
       <div class="table">
-        <div class="tr thead" style="--cols:minmax(0,1.15fr) minmax(0,1.4fr) minmax(0,1fr) minmax(0,.9fr) max-content">
+        <div class="tr thead" style="--cols:minmax(0,1.15fr) minmax(0,1.4fr) minmax(0,1fr) minmax(0,.9fr) 144px">
           <div class="cell">Appointment / pasien</div>
           <div class="cell">Dokter / layanan</div>
           <div class="cell">Waktu</div>
@@ -374,7 +379,7 @@
 
   function viewPatients() {
     const patients = state.patients || [];
-    const rows = patients.map((patient) => `<div class="tr tbody-row" style="--cols:minmax(0,1fr) minmax(0,3fr) max-content">
+    const rows = patients.map((patient) => `<div class="tr tbody-row" style="--cols:minmax(0,1fr) minmax(0,3fr) 144px">
       <div class="cell">${esc(patient.id)}</div>
       <div class="cell">${esc(patient.name)}</div>
       <div class="cell table-actions">${actionButton('Detail & riwayat', 'open-patient', patient.id)}</div>
@@ -388,7 +393,7 @@
       <div class="card-title">Daftar pasien</div>
       <div class="card-sub">${patients.length} pasien terdaftar · nama dan ID sebagai identitas minimum</div>
       <div class="table">
-        <div class="tr thead" style="--cols:minmax(0,1fr) minmax(0,3fr) max-content">
+        <div class="tr thead" style="--cols:minmax(0,1fr) minmax(0,3fr) 144px">
           <div class="cell">ID pasien</div>
           <div class="cell">Nama pasien</div>
           <div class="cell">Aksi</div>
@@ -407,7 +412,7 @@
     const doctors = state.doctors || [];
     const rows = doctors.map((doctor) => {
       const schedule = String(doctor.schedule || '').split('\n').filter(Boolean);
-      return `<div class="tr tbody-row" style="--cols:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.5fr) max-content">
+      return `<div class="tr tbody-row" style="--cols:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.5fr) 144px">
         <div class="cell">${esc(doctor.id)} · ${esc(doctor.name)}</div>
         <div class="cell">${esc(doctor.specialization)}</div>
         <div class="cell cell-stack">${schedule.map((line) => `<span>${esc(line)}</span>`).join('')}</div>
@@ -418,7 +423,7 @@
     return `<section class="card">
       <div class="card-title">Daftar dokter</div>
       <div class="table">
-        <div class="tr thead" style="--cols:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.5fr) max-content">
+        <div class="tr thead" style="--cols:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.5fr) 144px">
           <div class="cell">ID / dokter</div>
           <div class="cell">Spesialisasi</div>
           <div class="cell">Jadwal praktik (contoh)</div>
@@ -450,7 +455,7 @@
 
   function viewAppointments() {
     const appointments = sortedAppointments();
-    const rows = appointments.map((appointment) => `<div class="tr tbody-row" style="--cols:minmax(0,1.1fr) minmax(0,1.35fr) minmax(0,1fr) minmax(0,.85fr) max-content">
+    const rows = appointments.map((appointment) => `<div class="tr tbody-row" style="--cols:minmax(0,1.1fr) minmax(0,1.35fr) minmax(0,1fr) minmax(0,.85fr) 144px">
       <div class="cell cell-stack"><span>${esc(appointment.id)}</span><span>${esc(appointment.patientName)}</span></div>
       <div class="cell cell-stack"><span>${esc(appointment.doctorName)}</span><span>${esc(appointment.service)}</span></div>
       <div class="cell cell-stack"><span>${esc(dateLabel(appointment.schedule))}</span><span>${esc(timeLabel(appointment.schedule))}</span></div>
@@ -465,7 +470,7 @@
     <section class="card">
       <div class="card-title">Daftar appointment</div>
       <div class="table">
-        <div class="tr thead" style="--cols:minmax(0,1.1fr) minmax(0,1.35fr) minmax(0,1fr) minmax(0,.85fr) max-content">
+        <div class="tr thead" style="--cols:minmax(0,1.1fr) minmax(0,1.35fr) minmax(0,1fr) minmax(0,.85fr) 144px">
           <div class="cell">ID / pasien</div>
           <div class="cell">Dokter / layanan</div>
           <div class="cell">Tanggal / waktu</div>
@@ -482,12 +487,14 @@
     const queues = state.queues || { waiting: [], current: null };
     const waiting = queues.waiting || [];
     const current = queues.current;
-    const rows = waiting.map((queue) => `<div class="tr tbody-row" style="--cols:minmax(0,.8fr) minmax(0,.8fr) minmax(0,1.9fr) minmax(0,1.5fr) max-content">
+    const cols = 'minmax(0,.8fr) minmax(0,.7fr) minmax(0,1.8fr) minmax(0,1.4fr) 96px 144px';
+    const rows = waiting.map((queue) => `<div class="tr tbody-row" style="--cols:${cols}">
       <div class="cell">${esc(pad3(queue.id))}</div>
       <div class="cell">${esc(queue.position)}</div>
       <div class="cell cell-stack"><span>${esc(queue.patientName)}</span><span class="cell-muted">${esc(queue.appointmentId || queue.patientId)}</span></div>
       <div class="cell">${esc(queue.doctorName || '—')}</div>
       <div class="cell">${pill('Menunggu', 'amber')}</div>
+      <div class="cell table-actions">${actionButton('Hapus', 'open-delete-queue', queue.id)}</div>
     </div>`).join('');
 
     const currentCard = current
@@ -495,7 +502,10 @@
          <div class="big-call-name">${esc(current.patientName)}</div>
          <div class="big-call-meta">${esc(current.appointmentId || '')} · ${esc(current.doctorName || '—')}</div>
          <div class="big-call-time">Panggilan aktif</div>
-         <div><button class="btn btn-primary" data-act="open-complete" data-id="${esc(current.appointmentId || '')}">Selesaikan appointment</button></div>`
+         <div style="display:flex;gap:8px;flex-wrap:wrap">
+           <button class="btn btn-primary" data-act="open-complete" data-id="${esc(current.appointmentId || '')}">Selesaikan appointment</button>
+           <button class="btn" data-act="open-delete-queue" data-id="${esc(current.id)}">Hapus antrean</button>
+         </div>`
       : `<div class="big-call-name" style="font-size:24px">Belum ada pasien dipanggil</div>
          <div class="card-sub">Panggil berikutnya mengambil pasien pada posisi pertama daftar tunggu.</div>`;
 
@@ -512,12 +522,13 @@
       <div class="card-title">Daftar tunggu</div>
       <div class="card-sub">Nomor antrean adalah nomor kedatangan; posisi menunjukkan urutan panggilan.</div>
       <div class="table">
-        <div class="tr thead" style="--cols:minmax(0,.8fr) minmax(0,.8fr) minmax(0,1.9fr) minmax(0,1.5fr) max-content">
+        <div class="tr thead" style="--cols:${cols}">
           <div class="cell">Nomor</div>
           <div class="cell">Posisi</div>
           <div class="cell">Pasien / appointment</div>
           <div class="cell">Dokter</div>
           <div class="cell">Status</div>
+          <div class="cell">Aksi</div>
         </div>
         ${rows || emptyRow('Antrean kosong.', '')}
       </div>
@@ -542,7 +553,10 @@
       <div class="big-call-name">${esc(current.patientName)}</div>
       <div class="big-call-meta">${esc(current.appointmentId || '')} · ${esc(current.doctorName || '—')}</div>
       <div class="big-call-time">Panggilan aktif</div>
-      <div><button class="btn btn-primary" data-act="open-complete" data-id="${esc(current.appointmentId || '')}">Selesaikan appointment</button></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-primary" data-act="open-complete" data-id="${esc(current.appointmentId || '')}">Selesaikan appointment</button>
+        <button class="btn" data-act="open-delete-queue" data-id="${esc(current.id)}">Hapus antrean</button>
+      </div>
     </section>
     <div class="info-panel">
       <div class="info-panel-title lg">Alur berikutnya</div>
@@ -561,7 +575,7 @@
       .concat((payments.paid || []).map((entry) => ({ entry, paid: true })))
       .sort((a, b) => String(b.entry.schedule).localeCompare(String(a.entry.schedule)));
 
-    const rows = entries.map(({ entry, paid }) => `<div class="tr tbody-row" style="--cols:minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,.85fr) max-content">
+    const rows = entries.map(({ entry, paid }) => `<div class="tr tbody-row" style="--cols:minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,.85fr) 144px">
       <div class="cell">${esc(entry.appointmentId)} · ${esc(entry.patientName)}</div>
       <div class="cell">${esc(entry.service)}</div>
       <div class="cell">${money(entry.amount)}</div>
@@ -584,7 +598,7 @@
     <section class="card">
       <div class="card-title">Daftar pembayaran</div>
       <div class="table">
-        <div class="tr thead" style="--cols:minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,.85fr) max-content">
+        <div class="tr thead" style="--cols:minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,1fr) minmax(0,.85fr) 144px">
           <div class="cell">Appointment / pasien</div>
           <div class="cell">Layanan</div>
           <div class="cell">Biaya otomatis</div>
@@ -641,48 +655,6 @@
       ${firstUnpaid ? `<div class="report-note">${esc(firstUnpaid.patientId)} · ${esc(firstUnpaid.patientName)} · ${esc(firstUnpaid.service)} · ${money(firstUnpaid.amount)} belum lunas, tidak dihitung.</div>` : ''}
       <div><button class="btn" data-act="goto" data-view="payments">Lihat pembayaran</button></div>
     </section>`;
-  }
-
-  function viewSitemap() {
-    const tiles = [
-      ['Dashboard', 'Ringkasan & terbaru', 'dashboard'],
-      ['Data Pasien', 'Tambah → detail → riwayat', 'patients'],
-      ['Data Dokter', 'Spesialisasi → jadwal', 'doctors'],
-      ['Appointment', 'Buat → validasi → status', 'appointments'],
-      ['Antrean Pasien', 'Tambah → tunggu → panggil', 'queues'],
-      ['Pembayaran', 'Appointment → biaya → lunas', 'payments'],
-      ['Laporan Klinik', 'Pasien unik · appointment · pendapatan', 'reports'],
-    ];
-    return `<div class="page-sub" style="font-size:13px;font-weight:600">SMARTCLINIC / ARSITEKTUR INFORMASI</div>
-    <div class="page-sub">Wireframe desktop 1440 px • seluruh menu terhubung • contoh data, bukan data nyata</div>
-    <section class="card">
-      <div class="card-title" style="font-size:17px">01&nbsp; Sitemap · sidebar tersedia pada semua halaman utama</div>
-      <div class="sitemap-grid">${tiles.slice(0, 4).map(([name, note, view]) => `<button class="sitemap-tile" data-act="goto" data-view="${view}"><strong>${esc(name)}</strong><span>${esc(note)}</span></button>`).join('')}</div>
-      <div class="sitemap-grid three">${tiles.slice(4).map(([name, note, view]) => `<button class="sitemap-tile" data-act="goto" data-view="${view}"><strong>${esc(name)}</strong><span>${esc(note)}</span></button>`).join('')}</div>
-    </section>
-    <section class="card">
-      <div class="card-title" style="font-size:17px">02&nbsp; User flow · urutan pelayanan</div>
-      <div class="flow-line">Tambah pasien&nbsp; →&nbsp; Buat appointment&nbsp; →&nbsp; Pilih dokter &amp; layanan&nbsp; →&nbsp; Tanggal &amp; waktu&nbsp; →&nbsp; Validasi</div>
-      <div class="flow-note">Tidak tersedia → ganti dokter / waktu → validasi ulang. Tersedia → simpan appointment.</div>
-      <div class="flow-line">Pasien datang&nbsp; →&nbsp; Masuk antrean&nbsp; →&nbsp; Panggil berikutnya&nbsp; →&nbsp; Selesaikan</div>
-      <div class="flow-line">Pembayaran&nbsp; →&nbsp; Pilih appointment&nbsp; →&nbsp; Biaya otomatis&nbsp; →&nbsp; Metode&nbsp; →&nbsp; Tandai lunas</div>
-    </section>
-    <section class="card">
-      <div class="card-title" style="font-size:17px">03&nbsp; Pemetaan class · konseptual, bukan kontrak method</div>
-      <div class="card-sub">Person → Patient &amp; Doctor: identitas bersama. Patient: tabel, detail, riwayat.</div>
-      <div class="card-sub">MedicalService → Konsultasi / PemeriksaanLab: pilihan layanan dan sumber biaya.</div>
-      <div class="card-sub">QueueManager: daftar tunggu, urutan, dan panggil berikutnya. PaymentRecord: transaksi.</div>
-      <div class="card-sub">ClinicReport + DapatDilaporkan: ringkasan pasien unik, jumlah appointment, pendapatan.</div>
-    </section>
-    <div class="limits">
-      <strong>Batas implementasi</strong>
-      <p>Definisi class / method Java tidak dilampirkan. Nama field, format ID, status, dan biaya mengikuti implementasi pada repositori.</p>
-      <p>Tidak menambahkan login, resep, diagnosis, stok, notifikasi, ekspor, hasil lab, atau rekam medis.</p>
-    </div>
-    <div class="dialog-actions" style="justify-content:flex-start">
-      <button class="btn btn-primary" data-act="goto" data-view="dashboard">Mulai dari Dashboard</button>
-      <button class="btn" data-act="components">Lihat komponen wireframe</button>
-    </div>`;
   }
 
   function storeToken(token) {
@@ -793,21 +765,25 @@
       renderLogin();
       return;
     }
-    const pageLabel = state.view === 'sitemap' ? 'Sitemap & alur kerja'
-      : state.view === 'called' ? 'Antrean Pasien' : (PAGES[state.view] || PAGES.dashboard).label;
+    const pageLabel = state.view === 'called' ? 'Antrean Pasien' : (PAGES[state.view] || PAGES.dashboard).label;
     document.title = pageLabel + ' · SmartClinic';
     const entered = state.view !== lastRenderedView;
-    lastRenderedView = state.view;
     if (state.error) {
+      lastRenderedView = state.view;
       appEl.innerHTML = shell(errorPanel(), PAGES[state.view] || PAGES.dashboard);
       applyEnter(entered);
       return;
     }
-    if (state.view === 'sitemap') {
-      appEl.innerHTML = shell(viewSitemap(), { num: '00', label: 'Sitemap & alur kerja', sub: 'Satu alur pelayanan, tujuh halaman', domain: 'SMARTCLINIC / ARSITEKTUR INFORMASI' });
-      applyEnter(entered);
+    if (state.loading) {
+      const loadingCard = `<section class="card"><div class="card-title">Memuat data…</div></section>`;
+      if (state.view === 'called') {
+        appEl.innerHTML = `<main class="workspace"><div class="called-page">${loadingCard}</div></main>`;
+      } else {
+        appEl.innerHTML = shell(loadingCard, PAGES[state.view] || PAGES.dashboard);
+      }
       return;
     }
+    lastRenderedView = state.view;
     if (state.view === 'called') {
       const page = PAGES.queues;
       appEl.innerHTML = `<main class="workspace"><div class="called-page">${viewCalled()}</div></main>`;
@@ -1171,19 +1147,49 @@ ${esc(appointment.status === 'COMPLETED' ? 'Selesai' : appointment.status === 'C
     return pool.find((item) => item.id === id) || null;
   }
 
-  function openComplete(id) {
-    const appointment = findAppointment(id) || state.queues && (state.queues.all || []).find((row) => row.appointmentId === id);
-    const detail = appointment && appointment.schedule ? appointment : null;
-    openDialog(`${dialogHead('Selesaikan appointment?', detail ? `${detail.id} · ${detail.patientName} · ${detail.doctorName}` : 'Pasien sudah dipanggil')}
+  async function openComplete(id) {
+    let appointment = findAppointment(id);
+    if (id && !appointment) {
+      const list = await get('/api/appointments');
+      appointment = (list || []).find((item) => item.id === id) || null;
+    }
+    const queue = ((state.queues && state.queues.all) || []).find((row) => row.appointmentId === id);
+    const patientName = queue ? queue.patientName : '';
+    if (!id || !appointment) {
+      openDialog(`${dialogHead('Selesaikan appointment?', patientName || 'Pasien sudah dipanggil')}
+        <div class="info-panel">
+          <div class="info-panel-title lg">Antrean belum terhubung ke appointment</div>
+          <div class="info-panel-text ink">${esc(patientName || 'Pasien')} sudah dipanggil, tetapi data antrean ini tidak punya appointment. Daftarkan pasien lewat appointment agar bisa diselesaikan dan dibayar.</div>
+        </div>
+        <div class="dialog-actions">
+          <button class="btn" data-act="close">Kembali</button>
+        </div>`, 720);
+      return;
+    }
+    openDialog(`${dialogHead('Selesaikan appointment?', `${appointment.id} · ${appointment.patientName} · ${appointment.doctorName}`)}
       <div class="info-panel">
         <div class="info-panel-title lg">Pasien sudah dipanggil</div>
-        <div class="info-panel-text ink">${detail ? `${esc(detail.service)} · ${esc(longDate(detail.schedule))} · ${esc(timeLabel(detail.schedule))}` : 'Appointment pada panggilan aktif.'}</div>
+        <div class="info-panel-text ink">${esc(appointment.service)} · ${esc(longDate(appointment.schedule))} · ${esc(timeLabel(appointment.schedule))}</div>
       </div>
       <div class="dialog-text">Selesaikan setelah pelayanan berakhir. Appointment ditandai Selesai, lalu lanjut ke pembayaran.</div>
       <div class="dialog-actions">
         <button class="btn" data-act="close">Kembali</button>
-        <button class="btn btn-primary" data-act="complete-appt" data-id="${esc(id)}">Selesai &amp; lanjut pembayaran</button>
+        <button class="btn btn-primary" data-act="complete-appt" data-id="${esc(appointment.id)}">Selesai &amp; lanjut pembayaran</button>
       </div>`, 720);
+  }
+
+  function openDeleteQueue(id) {
+    const queue = ((state.queues && state.queues.all) || []).find((row) => String(row.id) === String(id));
+    const title = queue ? `${pad3(queue.id)} · ${queue.patientName}` : 'Antrean ' + pad3(id);
+    openDialog(`${dialogHead('Hapus antrean?', title)}
+      <div class="info-panel">
+        <div class="info-panel-title lg">Antrean akan dihapus</div>
+        <div class="info-panel-text ink">Data antrean dihapus dari daftar dan database. Nomor antrean lain tetap; posisi menyesuaikan.</div>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn" data-act="close">Batal</button>
+        <button class="btn btn-primary" data-act="confirm-delete-queue" data-id="${esc(id)}">Ya, hapus</button>
+      </div>`, 560);
   }
 
   function openPaymentDetails(appointmentId) {
@@ -1221,21 +1227,6 @@ Pendapatan setelah: ${money(after)}</div>
       <div class="dialog-note">Tidak ada cetak struk, ekspor, atau pengiriman pesan.</div>`, 800);
   }
 
-  function openComponents() {
-    openDialog(`${dialogHead('Komponen wireframe', 'Komponen lokal untuk struktur, bukan rancangan gaya visual final.')}
-      <div class="card-title" style="font-size:16px">Primary</div>
-      <div><button class="btn btn-primary">Tindakan utama</button></div>
-      <div class="card-title" style="font-size:16px">Secondary</div>
-      <div><button class="btn">Tindakan sekunder</button></div>
-      <div class="card-title" style="font-size:16px">Disabled</div>
-      <div><button class="btn is-disabled" disabled>Belum tersedia</button></div>
-      <div class="card-title" style="font-size:16px">Badge</div>
-      <div class="badge-line">${pill('Terjadwal')}${pill('Menunggu', 'amber')}${pill('Selesai', 'green')}${pill('Dibatalkan', 'neutral')}</div>
-      <div class="card-title" style="font-size:16px">Input</div>
-      <div class="field"><input class="input" placeholder="Pilih data…"><div class="field-help">Field pilihan / pencarian. Label dan pesan validasi di luar field.</div></div>
-      <div class="dialog-actions"><button class="btn" data-act="close">Tutup</button></div>`, 720);
-  }
-
   // -------------------------------------------------------------- handlers
 
   function toast(message, isError) {
@@ -1255,6 +1246,8 @@ Pendapatan setelah: ${money(after)}</div>
       if (location.hash.slice(1) !== 'dipanggil') history.replaceState(null, '', '#dipanggil');
     }
     closeDialog();
+    state.loading = true;
+    render();
     await reload();
   }
 
@@ -1275,7 +1268,6 @@ Pendapatan setelah: ${money(after)}</div>
     const hash = location.hash.slice(1);
     if (NAV.some((item) => item.id === hash)) state.view = hash;
     if (hash === 'dipanggil') state.view = 'called';
-    if (hash === 'sitemap') state.view = 'sitemap';
     await reload();
   }
 
@@ -1397,7 +1389,7 @@ Pendapatan setelah: ${money(after)}</div>
           await reload();
           break;
         case 'open-complete':
-          openComplete(id);
+          await openComplete(id);
           break;
         case 'complete-appt': {
           await post('/api/appointments/status', { id, status: 'COMPLETED' });
@@ -1428,6 +1420,16 @@ Pendapatan setelah: ${money(after)}</div>
           await reload();
           break;
         }
+        case 'open-delete-queue':
+          openDeleteQueue(id);
+          break;
+        case 'confirm-delete-queue': {
+          await post('/api/queues/delete', { id });
+          closeDialog();
+          toast('Antrean ' + pad3(id) + ' dihapus.');
+          await reload();
+          break;
+        }
         case 'open-payment':
           await openPayment(id);
           break;
@@ -1445,9 +1447,6 @@ Pendapatan setelah: ${money(after)}</div>
         }
         case 'payment-details':
           openPaymentDetails(id);
-          break;
-        case 'components':
-          openComponents();
           break;
         default:
           break;
@@ -1513,7 +1512,6 @@ Pendapatan setelah: ${money(after)}</div>
     if (!auth.user) return;
     const hash = location.hash.slice(1);
     if (hash === 'dipanggil') state.view = 'called';
-    else if (hash === 'sitemap') state.view = 'sitemap';
     else if (NAV.some((item) => item.id === hash)) state.view = hash;
     await reload();
   });

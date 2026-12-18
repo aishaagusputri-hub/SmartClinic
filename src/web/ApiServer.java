@@ -133,6 +133,16 @@ public class ApiServer {
             }
             case "/api/queues" -> sendJson(exchange, 201, STORE.addQueue(form.get("patientId"), form.get("appointmentId")));
             case "/api/queues/call" -> sendJson(exchange, 200, STORE.callNext());
+            case "/api/queues/delete" -> {
+                int queueId;
+                try {
+                    queueId = Integer.parseInt(form.getOrDefault("id", "").trim());
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException("Antrean tidak ditemukan.");
+                }
+                STORE.deleteQueue(queueId);
+                sendJson(exchange, 200, Map.of("ok", true));
+            }
             case "/api/payments" -> sendJson(exchange, 201, STORE.addPayment(form.get("appointmentId"), form.get("method")));
             default -> sendJson(exchange, 404, Map.of("error", "Endpoint tidak ditemukan."));
         }
@@ -141,32 +151,54 @@ public class ApiServer {
     // ------------------------------------------------------------- view model
 
     private static Map<String, Object> summary() {
-        List<Row> appointments = STORE.appointments();
-        List<Row> queues = STORE.queues();
-        int waiting = 0;
-        for (Row row : queues) {
-            if ("WAITING".equals(row.get("status"))) {
-                waiting++;
+        int totalPatients;
+        int totalDoctors;
+        int totalAppointments;
+        int waiting;
+        BigDecimal revenue;
+        List<Row> recent;
+        if (STORE.isOnline()) {
+            Row counts = STORE.summaryCounts();
+            totalPatients = ((Number) counts.getOrDefault("patients", 0)).intValue();
+            totalDoctors = ((Number) counts.getOrDefault("doctors", 0)).intValue();
+            totalAppointments = ((Number) counts.getOrDefault("appointments", 0)).intValue();
+            waiting = ((Number) counts.getOrDefault("waiting", 0)).intValue();
+            revenue = counts.get("revenue") instanceof BigDecimal value ? value : BigDecimal.ZERO;
+            recent = STORE.recentAppointments(3);
+        } else {
+            List<Row> patients = STORE.patients(null);
+            List<Row> appointments = STORE.appointments();
+            List<Row> queues = STORE.queues();
+            List<Row> payments = STORE.payments();
+            totalPatients = patients.size();
+            totalDoctors = STORE.doctors().size();
+            totalAppointments = appointments.size();
+            waiting = 0;
+            for (Row row : queues) {
+                if ("WAITING".equals(row.get("status"))) {
+                    waiting++;
+                }
             }
-        }
-        BigDecimal revenue = BigDecimal.ZERO;
-        for (Row row : STORE.payments()) {
-            if ("PAID".equals(row.get("status"))) {
-                revenue = revenue.add(new BigDecimal(String.valueOf(row.get("amount"))));
+            Map<String, String> queueByAppointment = queueStatusMap(queues);
+            revenue = BigDecimal.ZERO;
+            for (Row row : payments) {
+                if ("PAID".equals(row.get("status"))) {
+                    revenue = revenue.add(new BigDecimal(String.valueOf(row.get("amount"))));
+                }
             }
-        }
-        List<Row> recent = new ArrayList<>(appointments);
-        recent.sort((a, b) -> String.valueOf(b.get("schedule")).compareTo(String.valueOf(a.get("schedule"))));
-        if (recent.size() > 3) {
-            recent = new ArrayList<>(recent.subList(0, 3));
-        }
-        for (Row row : recent) {
-            row.put("queueStatus", queueStatus(String.valueOf(row.get("id"))));
+            recent = new ArrayList<>(appointments);
+            recent.sort((a, b) -> String.valueOf(b.get("schedule")).compareTo(String.valueOf(a.get("schedule"))));
+            if (recent.size() > 3) {
+                recent = new ArrayList<>(recent.subList(0, 3));
+            }
+            for (Row row : recent) {
+                row.put("queueStatus", queueByAppointment.getOrDefault(String.valueOf(row.get("id")), ""));
+            }
         }
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("totalPatients", STORE.patients(null).size());
-        body.put("totalDoctors", STORE.doctors().size());
-        body.put("totalAppointments", appointments.size());
+        body.put("totalPatients", totalPatients);
+        body.put("totalDoctors", totalDoctors);
+        body.put("totalAppointments", totalAppointments);
         body.put("queueWaiting", waiting);
         body.put("revenue", revenue);
         body.put("recent", recent);
@@ -176,13 +208,22 @@ public class ApiServer {
         return body;
     }
 
-    private static String queueStatus(String appointmentId) {
-        for (Row row : STORE.queues()) {
-            if (appointmentId.equals(row.get("appointmentId"))) {
-                return String.valueOf(row.get("status"));
+    private static Map<String, String> queueStatusMap(List<Row> queues) {
+        Map<String, String> byAppointment = new HashMap<>();
+        for (Row row : queues) {
+            byAppointment.put(String.valueOf(row.get("appointmentId")), String.valueOf(row.get("status")));
+        }
+        return byAppointment;
+    }
+
+    private static Map<String, Row> paymentMap() {
+        Map<String, Row> byAppointment = new HashMap<>();
+        for (Row row : STORE.payments()) {
+            if ("PAID".equals(row.get("status"))) {
+                byAppointment.put(String.valueOf(row.get("appointmentId")), row);
             }
         }
-        return "";
+        return byAppointment;
     }
 
     private static Map<String, Object> patientDetail(String id) {
@@ -196,9 +237,9 @@ public class ApiServer {
             throw new IllegalArgumentException("Pasien tidak ditemukan.");
         }
         List<Row> appointments = STORE.patientAppointments(id);
+        Map<String, Row> payments = paymentMap();
         for (Row row : appointments) {
-            Row payment = STORE.paymentFor(String.valueOf(row.get("id")));
-            row.put("payment", payment);
+            row.put("payment", payments.get(String.valueOf(row.get("id"))));
         }
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("patient", patient);
@@ -225,10 +266,12 @@ public class ApiServer {
 
     private static List<Row> appointmentList() {
         List<Row> rows = STORE.appointments();
+        Map<String, String> queueByAppointment = queueStatusMap(STORE.queues());
+        Map<String, Row> paymentByAppointment = paymentMap();
         for (Row row : rows) {
-            row.put("queueStatus", queueStatus(String.valueOf(row.get("id"))));
-            Row payment = STORE.paymentFor(String.valueOf(row.get("id")));
-            row.put("paid", payment != null);
+            String id = String.valueOf(row.get("id"));
+            row.put("queueStatus", queueByAppointment.getOrDefault(id, ""));
+            row.put("paid", paymentByAppointment.containsKey(id));
         }
         return rows;
     }
@@ -257,13 +300,14 @@ public class ApiServer {
         BigDecimal unpaidTotal = BigDecimal.ZERO;
         List<Map<String, Object>> paid = new ArrayList<>();
         List<Map<String, Object>> unpaid = new ArrayList<>();
+        Map<String, Row> payments = paymentMap();
         for (Row appointment : STORE.appointments()) {
             if (!"COMPLETED".equals(appointment.get("status"))) {
                 continue;
             }
             BigDecimal fee = ClinicStore.FEES.getOrDefault(String.valueOf(appointment.get("service")),
                     new BigDecimal("150000"));
-            Row payment = STORE.paymentFor(String.valueOf(appointment.get("id")));
+            Row payment = payments.get(String.valueOf(appointment.get("id")));
             Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("appointmentId", appointment.get("id"));
             entry.put("patientId", appointment.get("patientId"));

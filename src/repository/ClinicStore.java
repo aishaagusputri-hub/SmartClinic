@@ -50,6 +50,9 @@ public class ClinicStore {
 
     private boolean online;
 
+    private final Object dbLock = new Object();
+    private Connection shared;
+
     private final List<Row> patients = new ArrayList<>();
     private final List<Row> doctors = new ArrayList<>();
     private final List<Row> appointments = new ArrayList<>();
@@ -70,8 +73,10 @@ public class ClinicStore {
     // ------------------------------------------------------------------ setup
 
     private boolean connectAndMigrate() {
-        try (Connection conn = DatabaseConnection.getConnection()) {
+        try {
+            Connection conn = DatabaseConnection.getConnection();
             if (!conn.isValid(3)) {
+                conn.close();
                 return false;
             }
             try (Statement stmt = conn.createStatement()) {
@@ -79,6 +84,7 @@ public class ClinicStore {
                     stmt.execute(sql);
                 }
             }
+            shared = conn;
             return true;
         } catch (SQLException e) {
             System.out.println("[SmartClinic] Basis data tidak tersedia: " + e.getMessage());
@@ -119,37 +125,96 @@ public class ClinicStore {
 
     // -------------------------------------------------------------- utilities
 
+    private Connection connection() throws SQLException {
+        if (shared == null || shared.isClosed()) {
+            dropConnection();
+            shared = DatabaseConnection.getConnection();
+        }
+        return shared;
+    }
+
+    private void dropConnection() {
+        if (shared != null) {
+            try {
+                shared.close();
+            } catch (SQLException ignored) {
+                // koneksi lama sudah tidak dipakai
+            }
+            shared = null;
+        }
+    }
+
     private List<Row> query(String sql, Object... params) {
-        List<Row> rows = new ArrayList<>();
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-            bind(stmt, params);
-            try (ResultSet rs = stmt.executeQuery()) {
-                while (rs.next()) {
-                    Row row = new Row();
-                    for (int i = 1; i <= rs.getMetaData().getColumnCount(); i++) {
-                        Object value = rs.getObject(i);
-                        if (value instanceof java.sql.Timestamp ts) {
-                            value = ts.toLocalDateTime().format(STAMP);
+        synchronized (dbLock) {
+            SQLException last = null;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try {
+                    Connection conn = connection();
+                    try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+                        bind(stmt, params);
+                        List<Row> rows = new ArrayList<>();
+                        try (ResultSet rs = stmt.executeQuery()) {
+                            while (rs.next()) {
+                                Row row = new Row();
+                                for (int i = 1; i <= rs.getMetaData().getColumnCount(); i++) {
+                                    Object value = rs.getObject(i);
+                                    if (value instanceof java.sql.Timestamp ts) {
+                                        value = ts.toLocalDateTime().format(STAMP);
+                                    }
+                                    row.put(rs.getMetaData().getColumnLabel(i), value);
+                                }
+                                rows.add(row);
+                            }
                         }
-                        row.put(rs.getMetaData().getColumnLabel(i), value);
+                        return rows;
                     }
-                    rows.add(row);
+                } catch (SQLException e) {
+                    last = e;
+                    dropConnection();
                 }
             }
-        } catch (SQLException e) {
-            throw new IllegalStateException("Gagal membaca data: " + e.getMessage(), e);
+            throw new IllegalStateException("Gagal membaca data: " + last.getMessage(), last);
         }
-        return rows;
     }
 
     private int update(String sql, Object... params) {
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-            bind(stmt, params);
-            return stmt.executeUpdate();
-        } catch (SQLException e) {
-            throw new IllegalStateException("Gagal menyimpan data: " + e.getMessage(), e);
+        synchronized (dbLock) {
+            SQLException last = null;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try {
+                    Connection conn = connection();
+                    try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+                        bind(stmt, params);
+                        return stmt.executeUpdate();
+                    }
+                } catch (SQLException e) {
+                    last = e;
+                    dropConnection();
+                }
+            }
+            throw new IllegalStateException("Gagal menyimpan data: " + last.getMessage(), last);
+        }
+    }
+
+    private int insertReturningId(String sql, Object... params) {
+        synchronized (dbLock) {
+            SQLException last = null;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try {
+                    Connection conn = connection();
+                    try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+                        bind(stmt, params);
+                        try (ResultSet rs = stmt.executeQuery()) {
+                            rs.next();
+                            return rs.getInt(1);
+                        }
+                    }
+                } catch (SQLException e) {
+                    last = e;
+                    dropConnection();
+                }
+            }
+            throw new IllegalStateException("Gagal menambah antrean: " + last.getMessage(), last);
         }
     }
 
@@ -284,6 +349,25 @@ public class ClinicStore {
 
     public List<Row> appointments() {
         return appointmentRows();
+    }
+
+    public Row summaryCounts() {
+        List<Row> rows = query("SELECT "
+                + "(SELECT COUNT(*) FROM patients) AS patients, "
+                + "(SELECT COUNT(*) FROM doctors) AS doctors, "
+                + "(SELECT COUNT(*) FROM appointments) AS appointments, "
+                + "(SELECT COUNT(*) FROM queues WHERE status = 'WAITING') AS waiting, "
+                + "(SELECT COALESCE(SUM(amount), 0) FROM payments WHERE status = 'PAID') AS revenue");
+        return rows.isEmpty() ? new Row() : rows.get(0);
+    }
+
+    public List<Row> recentAppointments(int limit) {
+        return query("SELECT a.id, a.patient_id AS \"patientId\", p.name AS \"patientName\", "
+                + "a.doctor_id AS \"doctorId\", d.name AS \"doctorName\", a.service, a.schedule, a.status, "
+                + "COALESCE((SELECT q.status FROM queues q WHERE q.appointment_id = a.id ORDER BY q.id LIMIT 1), '') AS \"queueStatus\" "
+                + "FROM appointments a LEFT JOIN patients p ON p.id = a.patient_id "
+                + "LEFT JOIN doctors d ON d.id = a.doctor_id "
+                + "ORDER BY a.schedule DESC LIMIT ?", limit);
     }
 
     private List<Row> filterAppointments(String key, String value) {
@@ -485,18 +569,9 @@ public class ClinicStore {
         Row appointment = findAppointment(appointmentId);
         int id;
         if (online) {
-            try (Connection conn = DatabaseConnection.getConnection();
-                 PreparedStatement stmt = conn.prepareStatement(
-                         "INSERT INTO queues (patient_id, appointment_id, status) VALUES (?, ?, 'WAITING') RETURNING id")) {
-                stmt.setString(1, text(patientId));
-                stmt.setString(2, text(appointmentId));
-                try (ResultSet rs = stmt.executeQuery()) {
-                    rs.next();
-                    id = rs.getInt(1);
-                }
-            } catch (SQLException e) {
-                throw new IllegalStateException("Gagal menambah antrean: " + e.getMessage(), e);
-            }
+            id = insertReturningId(
+                    "INSERT INTO queues (patient_id, appointment_id, status) VALUES (?, ?, 'WAITING') RETURNING id",
+                    text(patientId), text(appointmentId));
         } else {
             id = 1;
             for (Row row : queues) {
@@ -515,6 +590,23 @@ public class ClinicStore {
             }
         }
         return null;
+    }
+
+    public void deleteQueue(int id) {
+        Row target = null;
+        for (Row row : queues()) {
+            if (row.get("id") instanceof Number number && number.intValue() == id) {
+                target = row;
+            }
+        }
+        if (target == null) {
+            throw new IllegalArgumentException("Antrean tidak ditemukan.");
+        }
+        if (online) {
+            update("DELETE FROM queues WHERE id = ?", id);
+        } else {
+            queues.removeIf(row -> row.get("id") instanceof Number number && number.intValue() == id);
+        }
     }
 
     public Row callNext() {
