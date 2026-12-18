@@ -123,6 +123,10 @@ public class ApiServer {
             case "/api/patients" -> sendJson(exchange, 201, STORE.addPatient(form.get("name"), form.get("phone"), form.get("birthDate")));
             case "/api/doctors" -> sendJson(exchange, 201, STORE.addDoctor(form.get("name"),
                     form.get("specialization"), !"false".equals(form.get("available")), form.get("schedule")));
+            case "/api/doctors/delete" -> {
+                STORE.deleteDoctor(form.get("id"));
+                sendJson(exchange, 200, Map.of("ok", true));
+            }
             case "/api/appointments" -> sendJson(exchange, 201, STORE.createAppointment(form.get("patientId"),
                     form.get("doctorId"), form.get("service"), form.get("date"), form.get("time")));
             case "/api/appointments/validate" -> sendJson(exchange, 200,

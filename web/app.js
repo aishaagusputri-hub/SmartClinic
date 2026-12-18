@@ -410,23 +410,28 @@
 
   function viewDoctors() {
     const doctors = state.doctors || [];
+    const cols = 'minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.5fr) 216px';
     const rows = doctors.map((doctor) => {
       const schedule = String(doctor.schedule || '').split('\n').filter(Boolean);
-      return `<div class="tr tbody-row" style="--cols:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.5fr) 144px">
+      return `<div class="tr tbody-row" style="--cols:${cols}">
         <div class="cell">${esc(doctor.id)} · ${esc(doctor.name)}</div>
         <div class="cell">${esc(doctor.specialization)}</div>
         <div class="cell cell-stack">${schedule.map((line) => `<span>${esc(line)}</span>`).join('')}</div>
-        <div class="cell table-actions">${actionButton('Detail jadwal', 'open-doctor', doctor.id)}</div>
+        <div class="cell table-actions compact">${actionButton('Detail jadwal', 'open-doctor', doctor.id)}${actionButton('Hapus', 'open-delete-doctor', doctor.id)}</div>
       </div>`;
     }).join('');
 
-    return `<section class="card">
+    return `<div class="toolbar">
+      <div class="toolbar-label lg">${doctors.length} dokter terdaftar</div>
+      <button class="btn btn-primary" data-act="open-add-doctor">Tambah dokter</button>
+    </div>
+    <section class="card">
       <div class="card-title">Daftar dokter</div>
       <div class="table">
-        <div class="tr thead" style="--cols:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.5fr) 144px">
+        <div class="tr thead" style="--cols:${cols}">
           <div class="cell">ID / dokter</div>
           <div class="cell">Spesialisasi</div>
-          <div class="cell">Jadwal praktik (contoh)</div>
+          <div class="cell">Jadwal praktik</div>
           <div class="cell">Aksi</div>
         </div>
         ${rows || emptyRow('Belum ada dokter terdaftar.', '')}
@@ -866,6 +871,46 @@
         <button class="btn btn-primary" data-act="save-patient">Simpan pasien</button>
       </div>
       <div class="dialog-note">Simpan menambahkan pasien ke data klinik; detail pasien dapat dibuka dari tabel.</div>`);
+  }
+
+  function openAddDoctor() {
+    openDialog(`${dialogHead('Tambah dokter', 'Isi identitas dokter dan jadwal praktik.')}
+      <div class="field">
+        <div class="field-label">Nama dokter *</div>
+        <input class="input" data-field="name" placeholder="Contoh: dr. Andi" value="">
+        <div class="field-help">Wajib diisi. ID dokter dibuat otomatis.</div>
+      </div>
+      <div class="field">
+        <div class="field-label">Spesialisasi</div>
+        <input class="input" data-field="specialization" placeholder="Contoh: Umum" value="">
+      </div>
+      <div class="field">
+        <div class="field-label">Hari praktik</div>
+        <input class="input" data-field="days" placeholder="Contoh: Senin–Jumat" value="">
+      </div>
+      <div class="field">
+        <div class="field-label">Jam praktik</div>
+        <input class="input" data-field="hours" placeholder="Contoh: 08.00–12.00" value="">
+        <div class="field-help">Dipakai saat validasi jadwal appointment. Kosongkan bila belum diatur.</div>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn" data-act="close">Batal</button>
+        <button class="btn btn-primary" data-act="save-doctor">Simpan dokter</button>
+      </div>`, 720);
+  }
+
+  function openDeleteDoctor(id) {
+    const doctor = (state.doctors || []).find((row) => String(row.id) === String(id));
+    const title = doctor ? `${doctor.id} · ${doctor.name}` : 'Dokter ' + id;
+    openDialog(`${dialogHead('Hapus dokter?', title)}
+      <div class="info-panel">
+        <div class="info-panel-title lg">Dokter akan dihapus</div>
+        <div class="info-panel-text ink">Data dokter dihapus dari daftar dan database. Dokter yang masih punya appointment aktif tidak bisa dihapus.</div>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn" data-act="close">Batal</button>
+        <button class="btn btn-primary" data-act="confirm-delete-doctor" data-id="${esc(id)}">Ya, hapus</button>
+      </div>`, 560);
   }
 
   async function openPatient(id) {
@@ -1328,6 +1373,39 @@ Pendapatan setelah: ${money(after)}</div>
           await reload();
           break;
         }
+        case 'open-add-doctor':
+          openAddDoctor();
+          break;
+        case 'save-doctor': {
+          const valueOf = (field) => {
+            const input = overlayEl.querySelector(`[data-field="${field}"]`);
+            return (input ? input.value : '').trim();
+          };
+          const name = valueOf('name');
+          if (!name) {
+            toast('Nama dokter wajib diisi.', true);
+            const input = overlayEl.querySelector('[data-field="name"]');
+            if (input) input.focus();
+            return;
+          }
+          const schedule = [valueOf('days'), valueOf('hours')].filter(Boolean).join('\n');
+          await post('/api/doctors', {
+            name, specialization: valueOf('specialization'), schedule, available: 'true',
+          });
+          closeDialog();
+          toast('Dokter berhasil ditambahkan.');
+          await reload();
+          break;
+        }
+        case 'open-delete-doctor':
+          openDeleteDoctor(id);
+          break;
+        case 'confirm-delete-doctor':
+          await post('/api/doctors/delete', { id });
+          closeDialog();
+          toast('Dokter berhasil dihapus.');
+          await reload();
+          break;
         case 'open-patient':
           await openPatient(id);
           break;

@@ -330,6 +330,7 @@ a { color: inherit; }
 
 .table-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .table-actions .btn { width: 144px; min-width: 0; padding-left: 10px; padding-right: 10px; }
+.table-actions.compact .btn { width: auto; padding-left: 14px; padding-right: 14px; white-space: nowrap; }
 
 .empty-row { padding: 18px 12px; font-size: 14px; color: var(--muted); }
 

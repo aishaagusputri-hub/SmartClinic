@@ -326,6 +326,23 @@ public class ClinicStore {
         return row;
     }
 
+    public void deleteDoctor(String doctorId) {
+        Row target = findDoctor(doctorId);
+        if (target == null) {
+            throw new IllegalArgumentException("Dokter tidak ditemukan.");
+        }
+        for (Row row : appointmentRows()) {
+            if (doctorId.equals(row.get("doctorId")) && !"CANCELLED".equals(row.get("status"))) {
+                throw new IllegalArgumentException("Dokter masih memiliki appointment. Batalkan appointment dokter ini dulu.");
+            }
+        }
+        if (online) {
+            update("DELETE FROM doctors WHERE id = ?", doctorId);
+        } else {
+            doctors.removeIf(row -> doctorId.equals(row.get("id")));
+        }
+    }
+
     public Row findDoctor(String doctorId) {
         for (Row row : doctors()) {
             if (doctorId != null && doctorId.equals(row.get("id"))) {
